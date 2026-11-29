@@ -1,5 +1,5 @@
 
-name: WORLD AT WAR PORT 1.0.2 - APK Build
+name: WORLD AT WAR PORT 1.0.3 - Stable APK Build
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build WORLD AT WAR PORT APK
+    name: Build WORLD AT WAR PORT
     runs-on: ubuntu-22.04
     timeout-minutes: 45
 
@@ -51,22 +51,24 @@ jobs:
               -type f -name sdkmanager -print | sort -V | tail -n 1)"
           fi
 
-          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: Android SDK Manager not found."
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
             exit 1
           fi
 
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "Found SDK Manager: $SDKMANAGER"
+          echo "Using: $SDKMANAGER"
 
       - name: Accept Android SDK licenses
         shell: bash
         run: |
-          set -euo pipefail
-
+          set +e
           set +o pipefail
+
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
-          RESULT=$?
+          RESULT=${PIPESTATUS[1]}
+
+          set -e
           set -o pipefail
 
           if [ "$RESULT" -ne 0 ]; then
@@ -84,31 +86,16 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Verify Android SDK
+      - name: Extract project ZIP
         shell: bash
         run: |
           set -euo pipefail
 
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
-          test -d "$ANDROID_HOME/platform-tools"
-
-          java -version
-          gradle --version
-
-          echo "Android SDK verification passed."
-
-      - name: Find and extract project ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          ZIP_FILE="$GITHUB_WORKSPACE/WORLD-AT-WAR-PORT-1.0.2-STARTUP-GUARD.zip"
+          ZIP_FILE="$GITHUB_WORKSPACE/WORLD-AT-WAR-PORT-1.0.3-STABLE-UI.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found:"
-            echo "$ZIP_FILE"
-            echo "Upload the exact ZIP file to the repository root."
+            echo "ERROR: Project ZIP not found."
+            echo "Expected: WORLD-AT-WAR-PORT-1.0.3-STABLE-UI.zip"
             exit 1
           fi
 
@@ -122,7 +109,7 @@ jobs:
             -print -quit)"
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle settings file was not found inside ZIP."
+            echo "ERROR: Gradle settings file not found."
             find "$GITHUB_WORKSPACE/extracted" -maxdepth 5 -type f
             exit 1
           fi
@@ -130,26 +117,39 @@ jobs:
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Project directory: $PROJECT_DIR"
 
-      - name: Verify Gradle project
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Verify project structure
         shell: bash
         run: |
           set -euo pipefail
 
           cd "$PROJECT_DIR"
 
-          if [ ! -f app/build.gradle.kts ] && [ ! -f app/build.gradle ]; then
-            echo "ERROR: App Gradle file is missing."
-            exit 1
-          fi
+          test -f settings.gradle.kts
+          test -f build.gradle.kts
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
 
-          if [ ! -f app/src/main/AndroidManifest.xml ]; then
-            echo "ERROR: AndroidManifest.xml is missing."
-            exit 1
-          fi
+          echo "Project structure verified."
 
-          echo "Gradle project verification passed."
+      - name: Verify Android configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$PROJECT_DIR"
+
+          grep -q 'compileSdk = 35' app/build.gradle.kts
+          grep -q 'versionCode = 13' app/build.gradle.kts
+          grep -q 'versionName = "1.0.3"' app/build.gradle.kts
+
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
+
+          java -version
+          gradle --version
 
       - name: Build Debug APK
         shell: bash
@@ -172,21 +172,21 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -s "$APK" ]; then
-            echo "ERROR: APK was not generated."
+            echo "ERROR: APK file missing or empty."
             exit 1
           fi
 
           mkdir -p "$GITHUB_WORKSPACE/output"
 
           cp "$APK" \
-            "$GITHUB_WORKSPACE/output/WORLD-AT-WAR-PORT-1.0.2.apk"
+            "$GITHUB_WORKSPACE/output/WORLD-AT-WAR-PORT-1.0.3.apk"
 
-          ls -lh "$GITHUB_WORKSPACE/output/WORLD-AT-WAR-PORT-1.0.2.apk"
+          ls -lh "$GITHUB_WORKSPACE/output/"
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WORLD-AT-WAR-PORT-1.0.2-APK
-          path: output/WORLD-AT-WAR-PORT-1.0.2.apk
+          name: WORLD-AT-WAR-PORT-1.0.3-APK
+          path: output/WORLD-AT-WAR-PORT-1.0.3.apk
           if-no-files-found: error
           retention-days: 14
